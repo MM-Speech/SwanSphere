@@ -44,6 +44,13 @@ except ImportError:
                 return attention_mask
             return None
 
+        # A single incremental query attends to all cached and current keys.
+        # Avoid broadcasting a one-token input mask over a longer KV cache.
+        if hidden_states.shape[1] == 1 and sliding_window is None and (
+            attention_mask is None or bool(torch.all(attention_mask != 0))
+        ):
+            return None
+
         past_key_values_length = 0
         if past_key_values is not None:
             past_key_values_length = past_key_values.get_seq_length()
@@ -68,7 +75,7 @@ try:
     from transformers.modeling_layers import GradientCheckpointingLayer
 except ImportError:
     # Before modeling_layers was introduced, transformer blocks inherited
-    # directly from nn.Module; model code controls checkpointing explicitly.
+    # directly from nn.Module. Gradient checkpointing is disabled in DiTAR v4.
     class GradientCheckpointingLayer(nn.Module):
         pass
 
@@ -181,6 +188,21 @@ def repeat_kv(hidden_states: torch.Tensor, n_rep: int) -> torch.Tensor:
     return hidden_states.reshape(batch, num_key_value_heads * n_rep, slen, head_dim)
 
 
+def _inference_attention_mask(mask, query, backend):
+    """Keep FlashAttention padding masks; adapt to PyTorch/HF additive masks."""
+    if mask is None or backend == "flash_attention_2":
+        return mask
+    if mask.ndim == 2:
+        # Input is a 1=valid / 0=padding key mask; non-causal encoders and
+        # cross-attention use it with every query. The LM prepares its causal
+        # 4-D additive mask separately (including the incremental KV cache).
+        valid = mask[:, None, None, :].bool()
+        return torch.zeros(valid.shape, device=query.device, dtype=query.dtype).masked_fill_(
+            ~valid, torch.finfo(query.dtype).min
+        )
+    return mask.to(query.dtype).contiguous() if mask.is_floating_point() else mask.contiguous()
+
+
 def eager_attention_forward(
     module: nn.Module,
     query: torch.Tensor,
@@ -275,7 +297,7 @@ class Attention(nn.Module):
             query_states,
             key_states,
             value_states,
-            attention_mask,
+            _inference_attention_mask(attention_mask, query_states, self.config._attn_implementation),
             dropout=0.0 if not self.training else self.attention_dropout,
             scaling=self.scaling,
             sliding_window=self.sliding_window,  # diff with Llama
@@ -357,7 +379,7 @@ class CrossAttention(nn.Module):
             q,
             k,
             v,
-            attention_mask,
+            _inference_attention_mask(attention_mask, q, self.config._attn_implementation),
             dropout=0.0 if not self.training else self.attention_dropout,
             scaling=self.scaling,
             sliding_window=None,

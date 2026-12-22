@@ -20,16 +20,22 @@ conda activate swansphere
 bash install.sh
 ```
 
+## Inference
+
+Download model checkpoint: `hf download BrokenMoon/SwanSphere ditar_v9_dpo/  svac_v2/ --local-dir checkpoints`
+
+Download the VAE checkpoint from: [stabilityai/stable-audio-open-1.0](https://huggingface.co/stabilityai/stable-audio-open-1.0/tree/main/vae)
+
+Place the downloaded files under: `checkpoints/vae/`
+
+```
+CUDA_VISIBLE_DEVICES=0 python inference/spatial/ditar_v9_infer.py
+```
+
 ## Todo
 
 - [x] Initial code release for SwanSphere.
 - [x] Project homepage is live at [swansphere.github.io](https://swansphere.github.io).
-- [ ] Release model checkpoints.
+- [x] Release model checkpoints.
 - [ ] Training and evaluation datasets.
-
-## Citation
-
----
-
-If you find this work useful, please cite:
 

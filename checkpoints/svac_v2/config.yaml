@@ -1,0 +1,7 @@
+svac_model:
+  embed_dim: 512
+  foa_hidden_dim: 512
+  foa_latent_dim: 128
+  temperature: 0.07
+  vid_hidden_dim: 384
+  vid_input_dim: 1408
